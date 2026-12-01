@@ -1,0 +1,71 @@
+name: Compilar Conta Certa IA Android V001 R02
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Configurar ferramentas Android
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: Preparar SDK Android
+        run: |
+          command -v sdkmanager
+          sdkmanager "platforms;android-35" "build-tools;34.0.0" "platform-tools"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Testar regras financeiras
+        run: node tests/core.test.js
+
+      - name: Preparar assinatura permanente
+        env:
+          KEY_B64: ${{ secrets.CC_KEYSTORE_BASE64 }}
+          KEY_PASS: ${{ secrets.CC_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEY_B64" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/contacerta.jks"
+            echo "CC_KEYSTORE=$RUNNER_TEMP/contacerta.jks" >> "$GITHUB_ENV"
+            echo "CC_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          else
+            echo 'AVISO: assinatura de teste'
+          fi
+
+      - name: Compilar APK
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Verificar e nomear APK
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify "$APK"
+          cp "$APK" Conta_Certa_IA_Android_V001.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Conta_Certa_IA_Android_V001
+          path: Conta_Certa_IA_Android_V001.apk
+          if-no-files-found: error
